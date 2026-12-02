@@ -1,0 +1,350 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Calm Cloud Architecture</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600&family=Young+Serif&display=swap" rel="stylesheet">
+<style>
+/* Layout idea: calm single column; tabbed workspace; every view has one interactive object. */
+:root{
+  --bg:#f4f2ee; --surface:#fbfaf7; --ink:#26302d; --muted:#5f6b67; --line:#dcd8cf;
+  --accent:#3f7d6e; --accent-soft:#dcebe5;
+  --ok:#2f7a4f; --warn:#9a6a14; --crit:#a4433a;
+  --ok-bg:#dff0e5; --warn-bg:#f5e8c9; --crit-bg:#f4dcd8;
+  --font-display:"Young Serif",Georgia,serif; --font-body:"Figtree",system-ui,sans-serif;
+  color-scheme:light;
+}
+@media (prefers-color-scheme: dark){
+  :root:not([data-theme="light"]){
+    --bg:#161b1a; --surface:#1e2524; --ink:#e6ebe8; --muted:#9aa7a2; --line:#323c3a;
+    --accent:#7cc2b0; --accent-soft:#25403a;
+    --ok:#7fd0a0; --warn:#e2b765; --crit:#e49a90;
+    --ok-bg:#1f3a2b; --warn-bg:#3d3320; --crit-bg:#432622; color-scheme:dark;
+  }
+}
+:root[data-theme="dark"]{
+  --bg:#161b1a; --surface:#1e2524; --ink:#e6ebe8; --muted:#9aa7a2; --line:#323c3a;
+  --accent:#7cc2b0; --accent-soft:#25403a;
+  --ok:#7fd0a0; --warn:#e2b765; --crit:#e49a90;
+  --ok-bg:#1f3a2b; --warn-bg:#3d3320; --crit-bg:#432622; color-scheme:dark;
+}
+*{box-sizing:border-box}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:400 16px/1.55 var(--font-body)}
+.wrap{max-width:980px;margin:0 auto;padding:32px 16px 64px}
+h1,h2,h3{font-family:var(--font-display);font-weight:400;text-wrap:balance;margin:0}
+h1{font-size:clamp(28px,5vw,40px);line-height:1.15}
+h2{font-size:24px;margin-bottom:8px}
+h3{font-size:18px}
+p{margin:0;max-width:65ch}
+.sub{color:var(--muted);margin-top:8px}
+code{font:500 .9em ui-monospace,Menlo,monospace;background:var(--accent-soft);padding:1px 6px;border-radius:5px}
+button{font:inherit;color:inherit;cursor:pointer}
+:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+
+.tabs{display:flex;gap:4px;flex-wrap:wrap;margin:28px 0 20px;border-bottom:1px solid var(--line)}
+.tab{background:none;border:0;padding:10px 14px;border-bottom:3px solid transparent;color:var(--muted);font-weight:500}
+.tab[aria-selected="true"]{color:var(--ink);border-bottom-color:var(--accent)}
+.panel[hidden]{display:none}
+
+.card{background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:20px}
+.grid{display:grid;gap:16px}
+.two{grid-template-columns:minmax(0,1.5fr) minmax(0,1fr)}
+@media(max-width:760px){.two{grid-template-columns:minmax(0,1fr)}}
+
+/* architecture diagram */
+.diagram{display:grid;gap:12px;grid-template-columns:repeat(3,minmax(0,1fr))}
+@media(max-width:560px){.diagram{grid-template-columns:minmax(0,1fr)}}
+.zone{border:1px dashed var(--line);border-radius:12px;padding:12px;display:grid;gap:8px;align-content:start}
+.zone>b{font-size:12px;letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}
+.node{text-align:left;background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:10px 12px;min-height:44px}
+.node small{display:block;color:var(--muted)}
+.node:hover{border-color:var(--accent)}
+.node[aria-pressed="true"]{background:var(--accent-soft);border-color:var(--accent)}
+.detail h3{margin-bottom:6px}
+.detail ul{margin:10px 0 0;padding-left:18px;color:var(--muted)}
+.detail li{margin:4px 0}
+.flow{margin-top:14px;font-size:14px;color:var(--muted)}
+
+/* simulator */
+.switches{display:grid;gap:10px}
+.sw{display:flex;gap:12px;align-items:flex-start;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:var(--bg);cursor:pointer}
+.sw input{width:20px;height:20px;margin-top:2px;accent-color:var(--accent)}
+.sw span small{display:block;color:var(--muted)}
+.result{border-radius:12px;padding:16px;font-weight:500}
+.result.send{background:var(--ok-bg);color:var(--ok)}
+.result.digest{background:var(--warn-bg);color:var(--warn)}
+.result.suppress{background:var(--crit-bg);color:var(--crit)}
+.result .copy{display:block;margin-top:8px;font-weight:400;color:var(--ink)}
+.trace{margin:14px 0 0;padding:0;list-style:none;display:grid;gap:6px;font-size:14px}
+.trace li{display:flex;gap:8px}
+.trace li::before{content:"";width:8px;height:8px;border-radius:50%;background:var(--line);margin-top:7px;flex:none}
+.trace li.hit::before{background:var(--accent)}
+.lock{border:1px solid var(--line);border-radius:18px;padding:12px 14px;background:var(--bg);margin-top:14px;font-size:14px}
+.lock b{display:block}
+
+/* chat demo */
+.chat{display:grid;gap:8px;min-height:140px;align-content:start}
+.bubble{padding:8px 12px;border-radius:12px;max-width:80%;background:var(--bg);border:1px solid var(--line)}
+.bubble.me{margin-left:auto;background:var(--accent-soft);border-color:var(--accent)}
+.bubble small{display:block;color:var(--muted);font-size:12px}
+.compose{display:flex;gap:8px;margin-top:12px}
+.compose input[type=text]{flex:1;min-width:0;font:inherit;padding:10px 12px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--ink)}
+.btn{background:var(--accent);color:var(--bg);border:0;border-radius:10px;padding:10px 16px;font-weight:600;min-height:44px}
+.btn[disabled]{background:var(--line);color:var(--muted);cursor:not-allowed}
+.hint{color:var(--muted);font-size:14px;margin-top:8px;min-height:21px}
+.seg{display:flex;gap:6px;flex-wrap:wrap}
+.chip{border:1px solid var(--line);background:var(--bg);border-radius:999px;padding:6px 12px;min-height:36px}
+.chip[aria-pressed="true"]{background:var(--accent-soft);border-color:var(--accent)}
+.presence{margin-top:12px;display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.avatar{width:36px;height:36px;border-radius:50%;display:grid;place-items:center;font-weight:600;background:var(--accent-soft);color:var(--accent)}
+
+/* risks */
+.risk{display:grid;grid-template-columns:auto minmax(0,1fr);gap:4px 14px;padding:14px 0;border-top:1px solid var(--line)}
+.risk:first-child{border-top:0}
+.pill{font-size:12px;font-weight:600;border-radius:999px;padding:2px 10px;align-self:start;white-space:nowrap}
+.pill.High{background:var(--crit-bg);color:var(--crit)}
+.pill.Medium{background:var(--warn-bg);color:var(--warn)}
+.pill.Low{background:var(--ok-bg);color:var(--ok)}
+.risk p{color:var(--muted)}
+.risk b{font-weight:600}
+.row{display:flex;gap:12px;align-items:center;justify-content:space-between;flex-wrap:wrap;margin-bottom:12px}
+@media (prefers-reduced-motion:no-preference){.node,.tab{transition:background .2s,border-color .2s}}
+</style>
+</head>
+<body>
+<main class="wrap">
+  <h1>Calm Cloud Architecture</h1>
+  <p class="sub">Privacy-first backend for a mental-health companion app. Local first, server-enforced calm. Click through the four views.</p>
+
+  <div class="tabs" role="tablist" aria-label="Views">
+    <button class="tab" role="tab" id="t-arch" aria-controls="p-arch" data-tab="arch">Architecture</button>
+    <button class="tab" role="tab" id="t-push" aria-controls="p-push" data-tab="push">Push gate</button>
+    <button class="tab" role="tab" id="t-chat" aria-controls="p-chat" data-tab="chat">Slow-mode chat</button>
+    <button class="tab" role="tab" id="t-risk" aria-controls="p-risk" data-tab="risk">Risks</button>
+  </div>
+
+  <!-- ARCHITECTURE -->
+  <section class="panel" id="p-arch" role="tabpanel" aria-labelledby="t-arch">
+    <div class="grid two">
+      <div class="card">
+        <h2>Where things live</h2>
+        <p class="sub" style="margin:0 0 14px">Select a component. The UI only ever reads SwiftData.</p>
+        <div class="diagram" id="diagram"></div>
+        <p class="flow"><b>Write path:</b> UI → SwiftData (<code>pending</code>) → Outbox → server ack → <code>synced</code>. The screen never waits on the network.</p>
+      </div>
+      <div class="card detail" id="detail" aria-live="polite"></div>
+    </div>
+  </section>
+
+  <!-- PUSH GATE -->
+  <section class="panel" id="p-push" role="tabpanel" aria-labelledby="t-push" hidden>
+    <div class="grid two">
+      <div class="card">
+        <h2>Should this push be sent?</h2>
+        <p class="sub" style="margin:0 0 14px">An event arrives for a recipient. The server decides, not the phone.</p>
+        <div class="switches">
+          <label class="sw"><input type="checkbox" id="s-checkin"><span>Event is a Safe Person check-in<small>Template only, no free text</small></span></label>
+          <label class="sw"><input type="checkbox" id="s-optin"><span>Recipient opted in to Safe Person bypass<small>Off by default</small></span></label>
+          <label class="sw"><input type="checkbox" id="s-quiet" checked><span>Recipient is in Quiet Mode<small>Or <code>quiet_until</code> is in the future</small></span></label>
+          <label class="sw"><input type="checkbox" id="s-muted"><span>Room is muted or sender is blocked</span></label>
+          <label class="sw"><input type="checkbox" id="s-budget"><span>Daily push budget is used up<small>Default: 3 community pushes per day</small></span></label>
+        </div>
+      </div>
+      <div class="card" aria-live="polite">
+        <h3>Outcome</h3>
+        <div id="outcome" class="result" style="margin-top:10px"></div>
+        <ul class="trace" id="trace"></ul>
+        <div class="lock" id="lock" hidden><b>Lock screen preview</b><span id="lockText"></span></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- CHAT -->
+  <section class="panel" id="p-chat" role="tabpanel" aria-labelledby="t-chat" hidden>
+    <div class="grid two">
+      <div class="card">
+        <div class="row"><h2>Group room: Evening Unwind</h2><span class="pill Low" id="slowTag">Slow mode 10 s</span></div>
+        <div class="chat" id="chat" aria-live="polite"></div>
+        <div class="compose">
+          <input type="text" id="draft" placeholder="Write something gentle…" aria-label="Message">
+          <button class="btn" id="send">Send</button>
+        </div>
+        <p class="hint" id="hint"></p>
+      </div>
+      <div class="card">
+        <h3>Your comfort state</h3>
+        <p class="sub" style="margin:6px 0 12px">Shared with room members as a state only. No last seen, no read receipts.</p>
+        <div class="seg" id="presenceSeg"></div>
+        <div class="presence"><div class="avatar" aria-hidden="true">ML</div><span id="presenceLabel"></span></div>
+        <h3 style="margin-top:20px">Slow-mode interval</h3>
+        <div class="seg" id="slowSeg" style="margin-top:8px"></div>
+        <p class="sub" style="margin-top:12px;font-size:14px">The server rejects early posts with a retry time. The app keeps your draft and shows a quiet countdown, never an error.</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- RISKS -->
+  <section class="panel" id="p-risk" role="tabpanel" aria-labelledby="t-risk" hidden>
+    <div class="card">
+      <div class="row"><h2>Privacy, rate-limit and fatigue risks</h2>
+        <div class="seg" id="riskFilter" role="group" aria-label="Filter by severity"></div></div>
+      <div id="risks"></div>
+    </div>
+  </section>
+</main>
+
+<script>
+(function(){
+  /* ---------- tabs with hash routing ---------- */
+  var tabs=[].slice.call(document.querySelectorAll('.tab'));
+  function show(name){
+    if(!document.getElementById('p-'+name)) name='arch';
+    tabs.forEach(function(t){t.setAttribute('aria-selected',String(t.dataset.tab===name));t.tabIndex=t.dataset.tab===name?0:-1});
+    ['arch','push','chat','risk'].forEach(function(n){document.getElementById('p-'+n).hidden=(n!==name)});
+  }
+  tabs.forEach(function(t,i){
+    t.addEventListener('click',function(){location.hash=t.dataset.tab});
+    t.addEventListener('keydown',function(e){
+      var d=e.key==='ArrowRight'?1:e.key==='ArrowLeft'?-1:0; if(!d) return;
+      var n=tabs[(i+d+tabs.length)%tabs.length]; n.focus(); location.hash=n.dataset.tab;
+    });
+  });
+  window.addEventListener('hashchange',function(){show(location.hash.slice(1))});
+  show(location.hash.slice(1));
+
+  /* ---------- architecture ---------- */
+  var zones=[
+    {z:'On device',n:[
+      {id:'ui',t:'SwiftUI + ViewModels',s:'Reads local data only',d:['Never calls the network directly.','Talks to repository protocols injected via <code>@Environment</code>.','Previews use the Mock environment.']},
+      {id:'sd',t:'SwiftData store',s:'Source of truth',d:['Every write lands here first with <code>syncState = pending</code>.','Client-generated UUIDs make retries idempotent.','Messages are append-only, so sync conflicts stay rare.']},
+      {id:'ob',t:'Outbox + Keychain',s:'Retry, tokens, keys',d:['Exponential backoff with jitter on poor connections.','Auth tokens and E2E keys live in the Keychain only.','Logs redact message bodies.']}]},
+    {z:'Apple',n:[
+      {id:'ck',t:'CloudKit private DB',s:'Personal data sync',d:['Profile, settings and journal sync between the user\'s own devices.','No server we operate can read it.','SwiftData CloudKit mode needs optional attributes and no <code>.unique</code>.']},
+      {id:'sh',t:'CKShare',s:'Safe Person link',d:['Owner shares one record zone with the Safe Person.','Revoking the share removes access immediately.','Message keys are wrapped to the contact\'s public key.']},
+      {id:'ap',t:'APNs',s:'Delivery only',d:['Payload carries no message content.','Interruption level is <code>passive</code> for community events.','Generic lock-screen copy.']}]},
+    {z:'Supabase (EU region)',n:[
+      {id:'rt',t:'Realtime + Postgres',s:'Chat, feed, presence',d:['Row-level security on every table.','Presence is an enum plus optional <code>quiet_until</code>. No <code>last_seen</code> column exists.','Feed order is <code>created_at DESC</code> and nothing else.']},
+      {id:'ef',t:'Edge Functions',s:'Server-enforced calm',d:['<code>send_message</code>: membership check, slow-mode, insert.','<code>push_gate</code>: Quiet Mode, mute, budget, Safe Person bypass.','<code>report_post</code>: rate-limited moderation queue.']},
+      {id:'md',t:'Moderation queue',s:'Soft moderation',d:['Reports never reveal the reporter to the author.','Reports per user are rate-limited against brigading.','A reviewer must confirm before removal.']}]}
+  ];
+  var dg=document.getElementById('diagram'), detail=document.getElementById('detail'), all={};
+  zones.forEach(function(zn){
+    var z=document.createElement('div'); z.className='zone'; z.innerHTML='<b>'+zn.z+'</b>';
+    zn.n.forEach(function(n){
+      var b=document.createElement('button'); b.className='node'; b.type='button'; b.setAttribute('aria-pressed','false');
+      b.innerHTML=n.t+'<small>'+n.s+'</small>'; all[n.id]={n:n,b:b,z:zn.z};
+      b.addEventListener('click',function(){pick(n.id)}); z.appendChild(b);
+    }); dg.appendChild(z);
+  });
+  function pick(id){
+    Object.keys(all).forEach(function(k){all[k].b.setAttribute('aria-pressed',String(k===id))});
+    var o=all[id]; detail.innerHTML='<h3>'+o.n.t+'</h3><p class="sub">'+o.z+' · '+o.n.s+'</p><ul>'+o.n.d.map(function(x){return '<li>'+x+'</li>'}).join('')+'</ul>';
+  }
+  pick('sd');
+
+  /* ---------- push gate ---------- */
+  var ids=['checkin','optin','quiet','muted','budget'], el={};
+  ids.forEach(function(i){el[i]=document.getElementById('s-'+i); el[i].addEventListener('change',run)});
+  function run(){
+    var c=el.checkin.checked,o=el.optin.checked,q=el.quiet.checked,m=el.muted.checked,b=el.budget.checked;
+    var steps=[],res,copy,lock=null;
+    var bypass=c&&o;
+    steps.push([bypass,'Safe Person check-in and opted in: '+(bypass?'bypass applies':(c?'no opt-in, normal rules apply':'not a check-in'))]);
+    if(bypass){
+      res='send';copy='Sent as a gentle, passive-level push. Limit: 1 bypass push per contact per 24 h.';
+      lock='A gentle note is waiting';
+      steps.push([true,'Quiet Mode and mute are skipped for this one template']);
+    }else{
+      steps.push([q,'Quiet Mode: '+(q?'active, suppress':'off')]);
+      if(q){res='suppress';copy='Suppressed. The item waits in the in-app inbox, with no badge and no sound.';}
+      else{
+        steps.push([m,'Muted or blocked: '+(m?'yes, suppress':'no')]);
+        if(m){res='suppress';copy='Suppressed. The sender is never told.';}
+        else{
+          steps.push([b,'Daily budget: '+(b?'used up, fold into digest':'available')]);
+          if(b){res='digest';copy='Folded into one calm daily digest.';lock='A few quiet updates from your rooms';}
+          else{res='send';copy='Sent at passive interruption level.';lock='Something new in Evening Unwind';}
+        }
+      }
+    }
+    var out=document.getElementById('outcome');
+    var label={send:'Send push',digest:'Fold into digest',suppress:'Suppress'}[res];
+    out.className='result '+res; out.innerHTML=label+'<span class="copy">'+copy+'</span>';
+    document.getElementById('trace').innerHTML=steps.map(function(s){return '<li class="'+(s[0]?'hit':'')+'">'+s[1]+'</li>'}).join('');
+    var lk=document.getElementById('lock'); lk.hidden=!lock;
+    if(lock) document.getElementById('lockText').textContent=lock+'. No names, no message text.';
+  }
+  run();
+
+  /* ---------- chat demo ---------- */
+  var states=[['listening','Listening Only'],['text','Text Only'],['open','Open to Talk'],['quiet','Quiet Mode']];
+  var slowOpts=[0,10,30,60], slow=10, pres='text', nextAt=0, timer=null;
+  var chat=document.getElementById('chat'), draft=document.getElementById('draft'),
+      send=document.getElementById('send'), hint=document.getElementById('hint');
+  function bubble(who,txt,me){
+    var d=document.createElement('div'); d.className='bubble'+(me?' me':'');
+    d.innerHTML='<small></small><span></span>'; d.children[0].textContent=who; d.children[1].textContent=txt; chat.appendChild(d);
+  }
+  bubble('River','Glad to be here tonight.',false);
+  bubble('Moss','Same. Taking it slow.',false);
+  function seg(id,items,cur,cb,fmt){
+    var s=document.getElementById(id); s.innerHTML='';
+    items.forEach(function(it){
+      var v=Array.isArray(it)?it[0]:it, l=fmt?fmt(it):it[1];
+      var b=document.createElement('button'); b.type='button'; b.className='chip'; b.textContent=l;
+      b.setAttribute('aria-pressed',String(v===cur)); b.addEventListener('click',function(){cb(v)}); s.appendChild(b);
+    });
+  }
+  function drawPresence(){
+    seg('presenceSeg',states,pres,function(v){pres=v;drawPresence()});
+    var l=states.filter(function(s){return s[0]===pres})[0][1];
+    document.getElementById('presenceLabel').textContent=pres==='quiet'?'Moss, ML and others see: stepped back':'Others see: '+l;
+  }
+  function drawSlow(){
+    seg('slowSeg',slowOpts,slow,function(v){slow=v;drawSlow();document.getElementById('slowTag').textContent=v?'Slow mode '+v+' s':'Slow mode off';tick()},function(v){return v?v+' s':'Off'});
+  }
+  function tick(){
+    var left=Math.ceil((nextAt-Date.now())/1000);
+    if(slow&&left>0){send.disabled=true;hint.textContent='Next message in 0:'+(left<10?'0':'')+left+'. Your draft is kept.';}
+    else{send.disabled=false;hint.textContent=pres==='listening'?'You are in Listening Only. Sending switches you to Text Only.':'';clearInterval(timer);timer=null;}
+  }
+  function doSend(){
+    var t=draft.value.trim(); if(!t||send.disabled) return;
+    if(pres==='listening'||pres==='quiet'){pres='text';drawPresence();}
+    bubble('You',t,true); draft.value=''; chat.scrollTop=chat.scrollHeight;
+    nextAt=Date.now()+slow*1000; if(slow&&!timer){timer=setInterval(tick,250)} tick();
+  }
+  send.addEventListener('click',doSend);
+  draft.addEventListener('keydown',function(e){if(e.key==='Enter')doSend()});
+  drawPresence(); drawSlow(); tick();
+
+  /* ---------- risks ---------- */
+  var risks=[
+    ['High','Push text leaks therapy content','Generic copy, no body in payload, passive interruption level.'],
+    ['High','Analytics or crash SDK captures chat payloads','No third-party analytics on message paths. Bodies are redacted in logs.'],
+    ['High','Safe Person bypass causes alarm fatigue','Opt-in only, templates only, 1 push per contact per 24 h, instantly revocable.'],
+    ['High','Health-data law scope (GDPR, HIPAA-like duties)','DPIA, processor agreement with EU region, export and erase endpoints, legal review. Crisis resources work offline.'],
+    ['Medium','Server can read "E2E" messages','Wrapped keys only; ciphertext in the messages table; rotate keys on revoke.'],
+    ['Medium','Pseudonym linkable through Apple ID','Store the Apple <code>sub</code> only, never the email. Display name is independent.'],
+    ['Medium','Slow-mode feels like punishment','Quiet countdown, draft kept, never an error toast.'],
+    ['Medium','Presence reveals vulnerability','Visible to room members only. Quiet Mode shows as a neutral "stepped back".'],
+    ['Medium','CloudKit conflicts and no <code>.unique</code>','Client UUIDs, last-writer-wins on mutable fields, append-only messages.'],
+    ['Medium','Report brigading','Rate-limit reports and require reviewer confirmation.'],
+    ['Low','Outbox retry storms','Backoff with jitter and idempotent ids.']
+  ];
+  var f='All';
+  function drawRisks(){
+    seg('riskFilter',['All','High','Medium','Low'],f,function(v){f=v;drawRisks()},function(v){return v});
+    document.getElementById('risks').innerHTML=risks.filter(function(r){return f==='All'||r[0]===f}).map(function(r){
+      return '<div class="risk"><span class="pill '+r[0]+'">'+r[0]+'</span><div><b>'+r[1]+'</b><p>'+r[2]+'</p></div></div>';
+    }).join('');
+  }
+  drawRisks();
+})();
+</script>
+</body>
+</html>
